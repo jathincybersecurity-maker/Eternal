@@ -84,6 +84,8 @@ async function serveGame(req, res, url) {
   const packed = /^(.+)\.(gz|br)$/i.exec(file) || /^(.+\.(?:wasm|js|data|mem|symbols))(gz)$/i.exec(file);
   if (packed) { name = packed[1]; h['Content-Encoding'] = packed[2].toLowerCase() === 'br' ? 'br' : 'gzip'; delete req.headers.range; }
   h['Content-Type'] = TYPES[extOf(name)] || 'application/octet-stream';
+  // Plain game data is the bulk of every play and is no use without its page, so it is kept for a day.
+  if (h['Content-Type'] === 'application/octet-stream') h['Vercel-CDN-Cache-Control'] = 'max-age=86400';
   const key = `builds/${f.token}/${has.get(file)}`;
   if (packed || !/^html?$/i.test(extOf(name))) return sendObject(req, res, key, h);
   const o = await storage.read(key); if (!o) throw new UserError('Not found', 404);
@@ -354,14 +356,14 @@ on('POST', '/dashboard/:id/shots/:sub/delete', async (c) => {
    1. ask here for an address, 2. send the file there, straight to the storage, 3. come back with the ticket to have it checked. */
 async function startUpload(c, g, kind, name, size) {
   await slow(c, 'upload', 120, 60);
-  const clean = await U.allowUpload(g, kind, name, size), incoming = `incoming/${U.token()}`;
+  const clean = await U.allowUpload(g, kind, name, size), incoming = Array.from({ length: U.partsFor(kind, size) }, () => `incoming/${U.token()}`);
   await U.sweep();
-  const ticket = await A.makeTicket(g.id, kind, clean, incoming, 60);
-  return { name: clean, put: await storage.inbox(incoming), finish: `${config.origin}/upload/${ticket}` };
+  const ticket = await A.makeTicket(g.id, kind, clean, incoming.join(','), 60);
+  return { name: clean, puts: await Promise.all(incoming.map(storage.inbox)), part: config.maxObject, finish: `${config.origin}/upload/${ticket}` };
 }
 on('POST', '/api/games/:id/uploads/:kind', async (c) => {
   const g = await own(c), u = await startUpload(c, g, c.p.kind, c.url.searchParams.get('name'), Number(c.url.searchParams.get('size')) || 0);
-  json(c, { put: u.put, finish: u.finish });
+  json(c, { puts: u.puts, part: u.part, finish: u.finish });
 }, signedIn);
 
 /* ---------- AI tools ---------- */
@@ -410,8 +412,8 @@ async function runTool(c, name, a) {
     case 'get_upload_link': {
       const g = await mine(), kind = a.kind === 'picture' ? 'shot' : a.kind;
       const u = await startUpload(c, g, kind, text(a.filename, 120), 0), q = (x) => `"${x}"`;
-      return { command: `curl --fail-with-body -T ${q(`PATH/TO/${u.name}`)} -H "Content-Type: application/octet-stream" ${q(u.put)} && curl --fail-with-body -X POST ${q(u.finish)}`,
-        max_mb: (kind === 'web' ? config.maxWeb : U.EXT[kind] ? config.maxUpload : config.maxImage) / 1e6, valid_for: '1 hour, one use', next: 'Replace PATH/TO with the real folder and run the whole command: the first part sends the file, the second has it checked. When it answers ok, call publish_game if the game is still a draft.' };
+      return { command: `curl --fail-with-body -T ${q(`PATH/TO/${u.name}`)} -H "Content-Type: application/octet-stream" ${q(u.puts[0])} && curl --fail-with-body -X POST ${q(u.finish)}`,
+        max_mb: (kind === 'web' ? config.maxObject : U.EXT[kind] ? config.maxUpload : config.maxImage) / 1e6, valid_for: '1 hour, one use', next: 'Replace PATH/TO with the real folder and run the whole command: the first part sends the file, the second has it checked. When it answers ok, call publish_game if the game is still a draft.' };
     }
     case 'publish_game': { const g = await mine(); await publish(g, c.user); return await report(g.id); }
     case 'unpublish_game': { const g = await mine(); await hide(g.id); return await report(g.id); }
@@ -527,7 +529,7 @@ const drain = (req) => new Promise((done) => {
 /** The first start of a new site makes the storage and adds the sample games. */
 let ready;
 const boot = () => ready ||= (async () => {
-  if (await get("SELECT 1 FROM secrets WHERE name='setup'")) return;
+  if (await get("SELECT 1 FROM secrets WHERE name='setup'")) { if (!config.samples) await removeSamples(); return; }
   await storage.setup();
   if (config.samples) await addSamples().catch(async (e) => { await removeSamples().catch(() => {}); throw e; });
   await run("INSERT INTO secrets VALUES ('setup','1') ON CONFLICT DO NOTHING");

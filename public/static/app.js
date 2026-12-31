@@ -83,10 +83,10 @@ function begin(box, what) {
   const bar = $('progress', box), row = $('.sending', box), say = $('.say', box), inputs = $$('input', box);
   const tell = (text, bad) => { say.textContent = text; say.classList.toggle('bad', !!bad); };
   const max = Number(box.dataset.max);
-  const x = new XMLHttpRequest(); let stopped = false;
+  let x, stopped = false;
   const over = (text, bad) => { sending--; row.hidden = true; box.classList.remove('busy'); for (const i of inputs) { i.disabled = false; i.value = ''; } if (text) tell(text, bad); };
   sending++; row.hidden = false; bar.removeAttribute('value'); box.classList.add('busy'); for (const i of inputs) i.disabled = true;
-  $('[data-stop]', box).hidden = false; $('[data-stop]', box).onclick = () => { stopped = true; x.abort(); over('Upload cancelled.'); };
+  $('[data-stop]', box).hidden = false; $('[data-stop]', box).onclick = () => { stopped = true; x?.abort(); over('Upload cancelled.'); };
   (async () => {
     let body = what.file, name = what.file?.name;
     if (what.list) {
@@ -104,15 +104,19 @@ function begin(box, what) {
     const answer = async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(), { say: d.error || 'The upload failed. Try again.' }); return d; };
     const to = await answer(await fetch(`${box.dataset.upload}?name=${encodeURIComponent(name)}&size=${body.size}`, { method: 'POST' }));
     if (stopped) return;
-    x.open('PUT', to.put);
+    const send = (n) => { // a large game goes in parts, one after the other
+    const at = n * to.part, total = body.size;
+    x = new XMLHttpRequest(); x.open('PUT', to.puts[n]);
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = (e) => {
-      const secs = (performance.now() - t0) / 1000, left = Math.round((e.total - e.loaded) / (e.loaded / secs));
-      bar.value = e.loaded / e.total * 100;
-      if (e.loaded < e.total) tell(`${big_(e.loaded)} of ${big_(e.total)}${secs > 2 ? `, about ${left > 90 ? `${Math.round(left / 60)} minutes` : `${left} seconds`} left` : ''}`);
+      const loaded = Math.min(total, at + e.loaded), secs = (performance.now() - t0) / 1000, left = Math.round((total - loaded) / (loaded / secs));
+      bar.value = loaded / total * 100;
+      if (loaded < total) tell(`${big_(loaded)} of ${big_(total)}${secs > 2 ? `, about ${left > 90 ? `${Math.round(left / 60)} minutes` : `${left} seconds`} left` : ''}`);
     };
     x.onload = async () => {
       if (x.status !== 200) return over(x.status === 413 ? `That file is over the limit of ${big_(max)}.` : 'The upload failed. Try again.', true);
+      if (stopped) return;
+      if (n + 1 < to.puts.length) return send(n + 1);
       bar.removeAttribute('value'); $('[data-stop]', box).hidden = true; tell('Unpacking and checking');
       try { await answer(await fetch(to.finish, { method: 'POST' })); }
       catch (e) { return over(e.say || 'The connection dropped while the file was being checked. Reload the page to see if it arrived.', true); }
@@ -121,7 +125,9 @@ function begin(box, what) {
       const same = $(`[data-upload="${box.dataset.upload}"] .say`); if (same) same.textContent = 'Uploaded.';
     };
     x.onerror = () => over('The upload stopped. Check your connection and try again.', true);
-    x.send(body);
+    x.send(to.puts.length > 1 ? body.slice(at, at + to.part) : body);
+    };
+    send(0);
   })().catch((e) => stopped || over(e.say || 'Those files could not be read. Try again, or zip them first.', true));
 }
 function ready() {

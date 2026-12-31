@@ -60,7 +60,7 @@ test('on the web: Supabase holds the logins, the data and the files', async () =
   const again = await login('another long phrase'), c2 = again.h['set-cookie'][0].split(';')[0];
   const id = Number(/dashboard\/(\d+)/.exec((await call('POST', '/dashboard/new', { cookie: c2, form: { title: 'Cloud game' } })).h.location)[1]);
   const before_ = objects.size;
-  const send = async (kind, name, body) => { const a = JSON.parse((await call('POST', `/api/games/${id}/uploads/${kind}?name=${name}`, { cookie: c2 })).text); assert.ok(a.put.startsWith('http://127.0.0.1:5243/storage/v1/')); assert.equal((await fetch(a.put, { method: 'PUT', body })).status, 200); return call('POST', a.finish.replace(ORIGIN, '')); };
+  const send = async (kind, name, body) => { const a = JSON.parse((await call('POST', `/api/games/${id}/uploads/${kind}?name=${name}`, { cookie: c2 })).text); assert.ok(a.puts[0].startsWith('http://127.0.0.1:5243/storage/v1/')); assert.equal((await fetch(a.puts[0], { method: 'PUT', body })).status, 200); return call('POST', a.finish.replace(ORIGIN, '')); };
   assert.equal((await send('web', 'g.html', '<h1>cloud</h1>')).code, 200); assert.equal((await send('windows', 'g.zip', 'zipzip')).code, 200);
   assert.equal(objects.size, before_ + 2, 'the inbox is empty again');
   const g = await get("SELECT g.share_key k, f.token t FROM games g JOIN files f ON f.game_id=g.id AND f.kind='web' WHERE g.id=?", id);

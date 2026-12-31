@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -9,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'platform-test-'));
 const PORT = 5239, ORIGIN = `http://localhost:${PORT}`;
-Object.assign(process.env, { PORT, DATA_DIR: DIR, MAX_UPLOAD_MB: '2', MAX_WEB_MB: '2', MAX_UNPACKED_MB: '3', TRUST_PROXY: '1', SAMPLES: '0' });
+Object.assign(process.env, { PORT, DATA_DIR: DIR, MAX_UPLOAD_MB: '2', MAX_WEB_MB: '2', MAX_UNPACKED_MB: '3', MAX_OBJECT_MB: '1', TRUST_PROXY: '1', SAMPLES: '0' });
 const { server } = await import('../server.mjs');
 const { get, run, close } = await import('../lib/db.mjs');
 before(() => server.listening || new Promise((r) => server.once('listening', r)));
@@ -47,8 +48,9 @@ const inGame = async (id, p, o = {}) => call('GET', (await base(id)) + p, { host
 const strip = (html) => html.replace(/<script>\(\(\) => \{.*?\}\)\(\);<\/script>/s, '');
 /** The three steps of an upload: ask, send, finish. Returns the answer of the step that failed, or of the last. */
 async function upload(cookie, id, kind, name, body) {
-  const ask = await call('POST', `/api/games/${id}/uploads/${kind}?name=${name}`, { cookie }); if (ask.code !== 200) return ask;
-  const { put, finish } = JSON.parse(ask.text), sent = await call('PUT', put.replace(ORIGIN, ''), { origin: null, body }); if (sent.code !== 200) return sent;
+  const ask = await call('POST', `/api/games/${id}/uploads/${kind}?name=${name}&size=${body.length}`, { cookie }); if (ask.code !== 200) return ask;
+  const { puts, part, finish } = JSON.parse(ask.text);
+  for (const [n, put] of puts.entries()) { const sent = await call('PUT', put.replace(ORIGIN, ''), { origin: null, body: puts.length > 1 ? body.subarray(n * part, (n + 1) * part) : body }); if (sent.code !== 200) return sent; }
   return call('POST', finish.replace(ORIGIN, ''), { origin: null });
 }
 const left = () => { const d = path.join(DIR, 'objects'); return fs.existsSync(d) ? fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)) : []; };
@@ -143,8 +145,22 @@ test('games run at another address, in a sandbox, without cookies', async () => 
   assert.equal((await call('GET', '/assets/a.js', { host: GAMES, headers: { referer: `http://evil.example${mine}/` } })).code, 404);
   assert.equal((await call('GET', mine + '/')).code, 404, 'never at the address of the site itself');
   assert.equal((await call('GET', '/static/..%2f..%2fserver.mjs')).code, 404);
-  const put = JSON.parse((await call('POST', `/api/games/${id}/uploads/web?name=a.zip`, { cookie: c })).text).put.replace(ORIGIN, '');
+  const put = JSON.parse((await call('POST', `/api/games/${id}/uploads/web?name=a.zip`, { cookie: c })).text).puts[0].replace(ORIGIN, '');
   assert.equal((await call('PUT', put.replace(/s=.{4}/, 's=0000'), { body: 'x' })).code, 404, 'upload addresses cannot be made up');
+});
+
+test('a game larger than one stored file is sent in parts and put together again', async () => {
+  const c = await account('parts'), id = await draft(c, 'Large'), a = crypto.randomBytes(9e5), b = crypto.randomBytes(9e5), whole = zip({ 'index.html': '<!doctype html><head></head>x', 'a.part': a, 'b.part': b });
+  const before = left().length, ask = JSON.parse((await call('POST', `/api/games/${id}/uploads/web?name=g.zip&size=${whole.length}`, { cookie: c })).text);
+  assert.equal(ask.puts.length, 2);
+  assert.equal((await call('PUT', ask.puts[0].replace(ORIGIN, ''), { origin: null, body: whole.subarray(0, 1e6) })).code, 200);
+  assert.equal((await call('POST', ask.finish.replace(ORIGIN, ''), { origin: null })).code, 404, 'a missing part is noticed');
+  assert.equal(left().length, before, 'and nothing stays behind');
+  assert.equal((await upload(c, id, 'web', 'g.zip', whole)).code, 200);
+  const got = await inGame(id, '/b.part');
+  assert.ok(got.raw.equals(b)); assert.ok((await inGame(id, '/a.part')).raw.equals(a));
+  assert.match(got.h['vercel-cdn-cache-control'], /86400/);
+  assert.equal(left().length, before + 3, 'only the game itself is kept');
 });
 
 test('every kind of game: HTML, React, Unity, Unreal, Godot', async () => {

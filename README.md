@@ -61,13 +61,13 @@ There is one bright theme. Fonts are Lilita One and Figtree, both under the Open
 In Supabase, Authentication, Rate Limits, turn on IP address forwarding, so that all visitors do not share one sign-in limit.
 Set `DATABASE_CA` to Supabase's certificate (Database settings) to have the database's identity checked too; without it the connection is encrypted but not checked.
 
-Free plan limits: 50 MB per uploaded file and 1 GB of files in all. That is too small for most Unreal games.
+Free plan limits: 50 MB per stored file and 1 GB of files in all. A browser game may be up to 150 MB: the upload page sends it in parts, but no single file inside it may be over 50 MB. Split game data into pieces under 10 MB, so Vercel's network can keep them and Supabase's monthly traffic is not used up.
 
 ## Settings (environment variables)
 
 Needed online: `SITE_ORIGIN`, `GAMES_ORIGIN`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `DATABASE_PASSWORD` with `DATABASE_HOST` (the host of Supabase's transaction pooler). `DATABASE_URL`, the whole address, works in place of the last two.
 Optional: `SITE_NAME`, `PORT`, `BIND`, `DATA_DIR`, `DATABASE_CA`, `SUPABASE_BUCKET`, `SAMPLES=0` (no sample games), `TRUST_PROXY=1` (only behind your own proxy),
-`MAX_WEB_MB` (50), `MAX_UPLOAD_MB` (50), `MAX_OBJECT_MB` (50), `MAX_UNPACKED_MB` (200), `USER_QUOTA_MB` (250), `TOTAL_QUOTA_MB` (900).
+`MAX_WEB_MB` (150), `MAX_UPLOAD_MB` (50), `MAX_OBJECT_MB` (50), `MAX_UNPACKED_MB` (200), `USER_QUOTA_MB` (250), `TOTAL_QUOTA_MB` (900).
 
 ## Still missing before a public launch
 
