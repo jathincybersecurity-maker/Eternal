@@ -12,12 +12,13 @@ Make yourself the reviewer after signing up on the site: `npm run admin -- make 
 ## How it fits together
 
 - `server.mjs`: every address on the site. `lib/`: settings, database, accounts, uploads, pages.
-- The database, pictures and uploaded games are kept outside the project, in
-  `~/Library/Application Support/game-platform` on a Mac (`data/` elsewhere, or set `DATA_DIR`). Back that folder up.
-  Do not put it on the Desktop or in Documents: iCloud syncing can damage a live database.
+- On the web, Supabase holds the logins (Auth), the data (Postgres) and the files (a private Storage bucket). Vercel runs the site.
+- On your own computer it needs neither: the same database runs inside Node (PGlite), and everything is kept in
+  `~/Library/Application Support/game-platform` on a Mac (`data/` elsewhere, or set `DATA_DIR`). Stop the site before you back that folder up or run `seed` or `admin`.
 - A creator's first game waits for review. After one approval, later games go live at once.
-- Uploaded games run on their own address (`g<id>-<key>.play.localhost`), never on the site's own.
-  This is the main protection: a harmful game cannot read a visitor's sign-in.
+- Uploaded games run at a second address, never on the site's own, and each in a browser sandbox of its own.
+  This is the main protection: a harmful game can reach neither a visitor's sign-in nor another game. Never add `allow-same-origin` to it.
+- An upload goes straight from the browser to the storage, then the site checks and unpacks it.
 
 ## What can be uploaded
 
@@ -30,8 +31,8 @@ Make yourself the reviewer after signing up on the site: `npm run admin -- make 
 | Unreal 5 | Download | A zip of the packaged game. There is no built-in browser export |
 | Unreal 4 HTML5 | Browser | The HTML5 build folder (tested with imitation files only) |
 
-Creators choose only "Made with code" or "Made with a game engine". `lib/builds.mjs` finds the start page and recognises the engine. Builds with threads get the headers they need.
-Each game sits at the top of its own address, and players keep their saves when it is updated.
+Creators choose only "Made with code" or "Made with a game engine". `lib/builds.mjs` finds the start page and recognises the engine. Builds with threads are refused with a hint, because they need an address of their own.
+The sandbox has no storage, so `lib/shim.js` gives games a working `localStorage`, kept per game in the player's browser (up to 500 KB). IndexedDB is not available, so Unity and Godot saves are lost when the page closes. Games that change the page address (React Router) should use hash routes.
 
 ## Play and Upload
 
@@ -44,22 +45,35 @@ There is one bright theme. Fonts are Lilita One and Figtree, both under the Open
 
 - Creators make a private key at `/connect` and add `<site>/mcp` to their AI tool (MCP over HTTP, key sent as a Bearer header).
   Tools: list, create, deploy, update, upload, publish and unpublish. Deleting is only possible on the site.
-- Text files are sent straight through MCP (12 MB per request). Bigger builds use a one-time upload address and `curl`.
+- Text files are sent straight through MCP (4 MB per request). Bigger builds use a one-time upload address and `curl`.
 - `/play/<name>` opens a game directly. Before a creator's first review the link also needs its secret `?k=` part
   and shows a "Not reviewed yet" note. Unpublishing or taking a game down stops the link.
 - Claude on the web and ChatGPT connect with OAuth and need a public HTTPS address. OAuth is not built yet.
 
+## Put it online
+
+1. **Supabase**: make a project. Copy the project URL, a secret key (`sb_secret_...`) and the *Transaction pooler* connection string.
+2. **Vercel**: import the GitHub repository. In Settings, Domains, give the project **two** addresses, for example `NAME.vercel.app` and `NAME-play.vercel.app`.
+3. In Settings, Environment Variables, fill in the five names from `.env.example`, for Production. Never put the values in the code.
+4. Deploy. The first visit makes the tables, the storage and the sample games.
+5. Sign up on the site, then make yourself the reviewer in Supabase's SQL editor: `update users set is_admin = 1 where username = '...';`
+
+In Supabase, Authentication, Rate Limits, turn on IP address forwarding, so that all visitors do not share one sign-in limit.
+Set `DATABASE_CA` to Supabase's certificate (Database settings) to have the database's identity checked too; without it the connection is encrypted but not checked.
+
+Free plan limits: 50 MB per uploaded file and 1 GB of files in all. That is too small for most Unreal games.
+
 ## Settings (environment variables)
 
-`SITE_NAME`, `PORT`, `BIND`, `DATA_DIR`, `SITE_ORIGIN`, `GAMES_HOST`, `TRUST_PROXY=1` (only behind your own proxy),
-`MAX_WEB_MB` (500, browser games), `MAX_UPLOAD_MB` (2000, downloads), `MAX_UNPACKED_MB` (1000), `USER_QUOTA_MB` (5000), `KEEP_FREE_MB` (1000).
+Needed online: `SITE_ORIGIN`, `GAMES_ORIGIN`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `DATABASE_URL`.
+Optional: `SITE_NAME`, `PORT`, `BIND`, `DATA_DIR`, `DATABASE_CA`, `SUPABASE_BUCKET`, `SAMPLES=0` (no sample games), `TRUST_PROXY=1` (only behind your own proxy),
+`MAX_WEB_MB` (50), `MAX_UPLOAD_MB` (50), `MAX_OBJECT_MB` (50), `MAX_UNPACKED_MB` (200), `USER_QUOTA_MB` (250), `TOTAL_QUOTA_MB` (900).
 
-## Before it goes on the internet
+## Still missing before a public launch
 
-1. Two domains: one for the site, a different one for games, with `*.` DNS and HTTPS for the games domain.
-2. Email: address confirmation and "forgot password" are not built.
-3. A virus scanner for downloads. Files are not scanned now, and the site says so.
-4. Terms, a privacy policy and a contact for copyright complaints.
-5. Backups, and storage that can grow.
+1. Email: address confirmation and "forgot password" are not built.
+2. A virus scanner for downloads. Files are not scanned now, and the site says so.
+3. Terms, a privacy policy and a contact for copyright complaints.
+4. Backups. Supabase's free plan makes none.
 
 Payments are not built. Every game is free.

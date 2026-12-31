@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 300,
+      "includeFiles": "{samples,lib}/**",
+      "excludeFiles": "node_modules/@electric-sql/**"
+    }
+  },
+  "headers": [
+    { "source": "/static/(.*)", "headers": [{ "key": "X-Content-Type-Options", "value": "nosniff" }] },
+    { "source": "/static/fonts/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000" }] }
+  ],
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+}

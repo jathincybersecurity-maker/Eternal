@@ -8,9 +8,15 @@ if (stage) {
   const start = () => {
     const f = document.createElement('iframe');
     f.src = stage.dataset.src; f.title = 'Game';
-    f.allow = 'fullscreen; autoplay; gamepad; cross-origin-isolated';
-    // The game has its own address, so "same origin" here means its own storage, never this site's.
-    f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-pointer-lock allow-orientation-lock allow-forms allow-modals');
+    f.allow = 'fullscreen; autoplay; gamepad';
+    // No allow-same-origin: the game cannot reach this site or another game. It has no storage either, so this page keeps its saves.
+    const shelf = 'save:' + stage.dataset.hit.split('/')[3];
+    try { f.name = `{"eternal":${localStorage.getItem(shelf) || '{}'}}`; } catch {}
+    addEventListener('message', (e) => {
+      if (e.source !== f.contentWindow || e.data?.eternal !== 'save' || typeof e.data.data !== 'string' || e.data.data.length > 500_000) return;
+      try { localStorage.setItem(shelf, e.data.data); } catch {}
+    });
+    f.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-orientation-lock allow-forms allow-modals');
     const wait = $('.wait', stage); wait.hidden = false;
     f.addEventListener('load', () => { wait.hidden = true; f.focus(); });
     $('.slot', stage).replaceChildren(f);
@@ -80,7 +86,7 @@ function begin(box, what) {
   const x = new XMLHttpRequest(); let stopped = false;
   const over = (text, bad) => { sending--; row.hidden = true; box.classList.remove('busy'); for (const i of inputs) { i.disabled = false; i.value = ''; } if (text) tell(text, bad); };
   sending++; row.hidden = false; bar.removeAttribute('value'); box.classList.add('busy'); for (const i of inputs) i.disabled = true;
-  $('[data-stop]', box).onclick = () => { stopped = true; x.abort(); over('Upload cancelled.'); };
+  $('[data-stop]', box).hidden = false; $('[data-stop]', box).onclick = () => { stopped = true; x.abort(); over('Upload cancelled.'); };
   (async () => {
     let body = what.file, name = what.file?.name;
     if (what.list) {
@@ -88,30 +94,35 @@ function begin(box, what) {
       const total = list.reduce((n, f) => n + f.file.size, 0);
       if (!list.length) return over('That folder is empty.', true);
       if (total > max) return over(`That folder is ${big_(total)}. The limit is ${big_(max)}.`, true);
-      if (list.length > 60000) return over('That folder has too many files.', true);
+      if (list.length > 20000) return over('That folder has too many files.', true);
       body = await pack(list, (i, n) => tell(`Packing ${i + 1} of ${n} files`)); name = `${what.name || 'game'}.zip`;
       if (stopped) return;
     }
     if (body.size > max) return over(`That file is ${big_(body.size)}. The limit is ${big_(max)}.`, true);
     const t0 = performance.now();
-    x.open('POST', `${box.dataset.upload}?name=${encodeURIComponent(name)}`);
+    // Ask where the file should go, send it straight to the storage, then have it checked.
+    const answer = async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(), { say: d.error || 'The upload failed. Try again.' }); return d; };
+    const to = await answer(await fetch(`${box.dataset.upload}?name=${encodeURIComponent(name)}&size=${body.size}`, { method: 'POST' }));
+    if (stopped) return;
+    x.open('PUT', to.put);
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = (e) => {
       const secs = (performance.now() - t0) / 1000, left = Math.round((e.total - e.loaded) / (e.loaded / secs));
       bar.value = e.loaded / e.total * 100;
-      if (e.loaded === e.total) { bar.removeAttribute('value'); tell('Unpacking and checking'); }
-      else tell(`${big_(e.loaded)} of ${big_(e.total)}${secs > 2 ? `, about ${left > 90 ? `${Math.round(left / 60)} minutes` : `${left} seconds`} left` : ''}`);
+      if (e.loaded < e.total) tell(`${big_(e.loaded)} of ${big_(e.total)}${secs > 2 ? `, about ${left > 90 ? `${Math.round(left / 60)} minutes` : `${left} seconds`} left` : ''}`);
     };
     x.onload = async () => {
-      let r = {}; try { r = JSON.parse(x.responseText); } catch {}
-      if (x.status !== 200) return over(r.error || 'The upload failed. Try again.', true);
+      if (x.status !== 200) return over(x.status === 413 ? `That file is over the limit of ${big_(max)}.` : 'The upload failed. Try again.', true);
+      bar.removeAttribute('value'); $('[data-stop]', box).hidden = true; tell('Unpacking and checking');
+      try { await answer(await fetch(to.finish, { method: 'POST' })); }
+      catch (e) { return over(e.say || 'The connection dropped while the file was being checked. Reload the page to see if it arrived.', true); }
       over('Uploaded.');
       try { await refresh(); } catch { tell('Uploaded. Reload the page to see it.'); return; }
       const same = $(`[data-upload="${box.dataset.upload}"] .say`); if (same) same.textContent = 'Uploaded.';
     };
     x.onerror = () => over('The upload stopped. Check your connection and try again.', true);
     x.send(body);
-  })().catch(() => over('Those files could not be read. Try again, or zip them first.', true));
+  })().catch((e) => stopped || over(e.say || 'Those files could not be read. Try again, or zip them first.', true));
 }
 function ready() {
   for (const box of $$('[data-upload]')) {
