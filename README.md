@@ -65,7 +65,7 @@ Free plan limits: 50 MB per uploaded file and 1 GB of files in all. That is too 
 
 ## Settings (environment variables)
 
-Needed online: `SITE_ORIGIN`, `GAMES_ORIGIN`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `DATABASE_URL`.
+Needed online: `SITE_ORIGIN`, `GAMES_ORIGIN`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `DATABASE_PASSWORD` with `DATABASE_HOST` (the host of Supabase's transaction pooler). `DATABASE_URL`, the whole address, works in place of the last two.
 Optional: `SITE_NAME`, `PORT`, `BIND`, `DATA_DIR`, `DATABASE_CA`, `SUPABASE_BUCKET`, `SAMPLES=0` (no sample games), `TRUST_PROXY=1` (only behind your own proxy),
 `MAX_WEB_MB` (50), `MAX_UPLOAD_MB` (50), `MAX_OBJECT_MB` (50), `MAX_UNPACKED_MB` (200), `USER_QUOTA_MB` (250), `TOTAL_QUOTA_MB` (900).
 
