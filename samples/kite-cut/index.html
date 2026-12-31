@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html,body{margin:0;height:100%;background:#0b1026;overflow:hidden}canvas{display:block;width:100vw;height:100vh;object-fit:contain;touch-action:none}</style><canvas id="c"></canvas><script>const c=document.getElementById("c"),x=c.getContext("2d");let best=0;try{best=+localStorage.best||0}catch{}const keep=s=>{if(s>best){best=s;try{localStorage.best=s}catch{}}};const say=(t,px,X,Y,col="#fff")=>{x.fillStyle=col;x.font=`800 ${px}px system-ui`;x.textAlign="center";x.fillText(t,X,Y)};const at=e=>{const r=c.getBoundingClientRect(),k=Math.min(r.width/c.width,r.height/c.height);return[(e.clientX-r.left-(r.width-c.width*k)/2)/k,(e.clientY-r.top-(r.height-c.height*k)/2)/k]};let last=0;const loop=f=>{const t=n=>{const d=Math.min(.033,(n-last)/1000);last=n;f(d);requestAnimationFrame(t)};requestAnimationFrame(t)};
+c.width=960;c.height=540;let y,v,gates,score,state="ready",clock=0;
+const reset=()=>{y=240;v=0;gates=[];score=0;clock=0};reset();
+const lift=()=>{if(state!=="fly"){reset();state="fly"}v=-330};
+addEventListener("keydown",e=>{if(["Space","ArrowUp"].includes(e.code)&&!e.repeat){e.preventDefault();lift()}});c.addEventListener("pointerdown",lift);
+loop(d=>{if(state==="fly"){clock-=d;v+=900*d;y+=v*d;if(clock<=0){gates.push({x:1000,y:130+Math.random()*250});clock=1.5}
+for(const g of gates){g.x-=(250+score*4)*d;if(!g.hit&&g.x<200){g.hit=1;score++;keep(score)}if(Math.abs(g.x-220)<40&&Math.abs(y-g.y)>78)state="lost"}gates=gates.filter(g=>g.x>-60);if(y<10||y>530)state="lost"}
+const s=x.createLinearGradient(0,0,0,540);s.addColorStop(0,"#ff9d5c");s.addColorStop(1,"#ffe0a3");x.fillStyle=s;x.fillRect(0,0,960,540);x.fillStyle="#fff3cf";x.beginPath();x.arc(700,360,80,0,7);x.fill();
+x.fillStyle="#8a3b52";for(let i=0;i<17;i++)x.fillRect(i*60,470-(i*53%70),56,200);
+for(const g of gates){x.fillStyle="#4a2545";x.fillRect(g.x-14,0,28,g.y-90);x.fillRect(g.x-14,g.y+90,28,540);x.fillStyle="#2f1630";x.fillRect(g.x-24,g.y-104,48,14);x.fillRect(g.x-24,g.y+90,48,14)}
+x.save();x.translate(220,y);x.rotate(v/1400);x.strokeStyle="#fff";x.lineWidth=2;x.beginPath();x.moveTo(-20,20);x.quadraticCurveTo(-120,120,-240,300);x.stroke();x.fillStyle="#e0264f";x.beginPath();x.moveTo(-34,0);x.lineTo(0,-40);x.lineTo(34,0);x.fill();x.fillStyle="#1f8a8a";x.beginPath();x.moveTo(-34,0);x.lineTo(0,40);x.lineTo(34,0);x.fill();x.beginPath();x.moveTo(0,-40);x.lineTo(0,40);x.moveTo(-34,0);x.lineTo(34,0);x.stroke();x.restore();
+say(score,56,480,70,"#4a2545");if(state!=="fly"){say(state==="lost"?"Cut! Press Space or tap to fly again":"Press Space or tap to climb",34,480,270,"#4a2545");say("Best "+best,24,480,310,"#4a2545")}});
+</script></html>

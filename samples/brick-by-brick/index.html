@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html,body{margin:0;height:100%;background:#0b1026;overflow:hidden}canvas{display:block;width:100vw;height:100vh;object-fit:contain;touch-action:none}</style><canvas id="c"></canvas><script>const c=document.getElementById("c"),x=c.getContext("2d");let best=0;try{best=+localStorage.best||0}catch{}const keep=s=>{if(s>best){best=s;try{localStorage.best=s}catch{}}};const say=(t,px,X,Y,col="#fff")=>{x.fillStyle=col;x.font=`800 ${px}px system-ui`;x.textAlign="center";x.fillText(t,X,Y)};const at=e=>{const r=c.getBoundingClientRect(),k=Math.min(r.width/c.width,r.height/c.height);return[(e.clientX-r.left-(r.width-c.width*k)/2)/k,(e.clientY-r.top-(r.height-c.height*k)/2)/k]};let last=0;const loop=f=>{const t=n=>{const d=Math.min(.033,(n-last)/1000);last=n;f(d);requestAnimationFrame(t)};requestAnimationFrame(t)};
+c.width=960;c.height=540;let px=480,ball,bricks,score,lives,state="ready",dir=0;const cols=["#e4572e","#f3a712","#a8c686","#669bbc","#c98bb9"];
+const serve=()=>ball={x:px,y:480,vx:180*(Math.random()<.5?-1:1),vy:-360};
+const reset=()=>{score=0;lives=3;bricks=[];for(let r=0;r<5;r++)for(let i=0;i<11;i++)bricks.push({x:40+i*80,y:60+r*30,k:cols[r]});serve()};reset();
+const start=()=>{if(state!=="go"){if(state!=="ready")reset();state="go"}};
+addEventListener("keydown",e=>{if(e.code==="Space"){e.preventDefault();start()}const n={ArrowLeft:-1,ArrowRight:1}[e.code];if(n){e.preventDefault();dir=n;start()}});addEventListener("keyup",e=>{if({ArrowLeft:-1,ArrowRight:1}[e.code]===dir)dir=0});
+c.addEventListener("pointermove",e=>px=at(e)[0]);c.addEventListener("pointerdown",e=>{px=at(e)[0];start()});
+loop(d=>{px=Math.max(70,Math.min(890,px+dir*620*d));if(state==="go"){const b=ball;b.x+=b.vx*d;b.y+=b.vy*d;if(b.x<10&&b.vx<0||b.x>950&&b.vx>0)b.vx*=-1;if(b.y<10&&b.vy<0)b.vy*=-1;
+if(b.vy>0&&b.y>492&&b.y<516&&Math.abs(b.x-px)<78){const a=(b.x-px)/78,s=Math.min(620,Math.hypot(b.vx,b.vy)*1.02);b.vx=s*Math.sin(a);b.vy=-s*Math.cos(a)}
+const i=bricks.findIndex(q=>b.x>q.x-8&&b.x<q.x+84&&b.y>q.y-8&&b.y<q.y+32);if(i>=0){const q=bricks[i];if(b.x<q.x||b.x>q.x+76)b.vx*=-1;else b.vy*=-1;bricks.splice(i,1);score+=10;keep(score);if(!bricks.length)state="won"}
+if(b.y>560){lives--;if(lives)serve();else state="lost"}}else if(state==="ready"){ball.x=px}
+x.fillStyle="#22304a";x.fillRect(0,0,960,540);for(const q of bricks){x.fillStyle=q.k;x.fillRect(q.x,q.y,76,24);x.fillStyle="rgba(255,255,255,.3)";x.fillRect(q.x,q.y,76,4)}
+x.fillStyle="#f4efe6";x.beginPath();x.roundRect(px-70,500,140,16,8);x.fill();x.beginPath();x.arc(ball.x,ball.y,9,0,7);x.fill();
+x.textAlign="left";x.font="700 22px system-ui";x.fillText("Score "+score+"   Balls "+lives+"   Best "+best,40,38);
+if(state!=="go")say({ready:"Move the mouse or arrows. Click or Space to start.",lost:"Out of balls. Space to play again.",won:"Wall cleared! Space to play again."}[state],30,480,330)});
+</script></html>
